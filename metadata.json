@@ -1,0 +1,6 @@
+{
+  "name": "ClipFinder",
+  "description": "Twitch VOD chat spike detector, segment trimmer, and 16:9 / 9:16 clip exporter.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

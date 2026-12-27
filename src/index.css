@@ -1,0 +1,338 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@font-face {
+  font-family: "Inter";
+  src: url("/assets/fonts/inter_400.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Inter";
+  src: url("/assets/fonts/inter_500.ttf") format("truetype");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Inter";
+  src: url("/assets/fonts/inter_600.ttf") format("truetype");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Inter";
+  src: url("/assets/fonts/inter_700.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@theme {
+  --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --radius-card: 24px;
+  --radius-sheet: 32px;
+  --radius-thumb: 16px;
+  --radius-input: 16px;
+  --radius-badge: 14px;
+}
+
+:root {
+  --cf-bg-top: #e6e9f4;
+  --cf-bg-bottom: #e6e9f4;
+  --cf-surface-1: #ffffff;
+  --cf-surface-2: #ffffff;
+  --cf-surface-2-bottom: #fbfbff;
+  --cf-surface-3: #dadeee;
+  --cf-sheet: #ffffff;
+
+  --cf-hairline: rgba(30, 36, 100, 0.08);
+  --cf-rim-top: #ffffff;
+  --cf-rim-bottom: rgba(30, 36, 100, 0.08);
+
+  --cf-text-1: #14162a;
+  --cf-text-2: #565e73;
+  --cf-text-3: #667085;
+
+  --cf-accent-start: #6a63ff;
+  --cf-accent-end: #4a7bff;
+  --cf-accent-soft: rgba(106, 99, 255, 0.14);
+  --cf-indigo-text: #4a4fd6;
+
+  --cf-heat-low: #6c63f0;
+  --cf-heat-low-text: #5048d8;
+  --cf-heat-mid: #e8860c;
+  --cf-heat-mid-text: #9c5300;
+  --cf-heat-high: #e2457a;
+  --cf-heat-high-text: #be2a5e;
+  --cf-top-peak-start: #ff9a7a;
+  --cf-top-peak-end: #ff6f9a;
+  --cf-on-top-peak: #14162a;
+
+  --cf-success: #1fb67a;
+  --cf-success-text: #0b7a50;
+  --cf-success-bg: rgba(31, 182, 122, 0.14);
+  --cf-warning: #c98a00;
+  --cf-warning-text: #7a5500;
+  --cf-error: #d93a36;
+  --cf-error-text: #b32622;
+  --cf-error-bg: rgba(217, 58, 54, 0.14);
+
+  --cf-cta-bg: #14162a;
+  --cf-cta-fg: #ffffff;
+  --cf-video-black: #05070b;
+
+  --cf-wash-indigo: rgba(124, 123, 255, 0.16);
+  --cf-wash-coral: rgba(255, 140, 170, 0.14);
+
+  --cf-shadow-1: 0 2px 6px rgba(30, 36, 100, 0.06), 0 8px 20px rgba(30, 36, 100, 0.07);
+  --cf-shadow-2: 0 6px 16px rgba(30, 36, 100, 0.08), 0 18px 36px rgba(30, 36, 100, 0.1);
+  --cf-shadow-3: 0 10px 24px rgba(30, 36, 100, 0.12), 0 24px 48px rgba(30, 36, 100, 0.16);
+  --cf-glass-bg: rgba(255, 255, 255, 0.78);
+  --cf-glass-blur: 18px;
+}
+
+.dark {
+  --cf-bg-top: #141a2e;
+  --cf-bg-bottom: #090b12;
+  --cf-surface-1: #10131d;
+  --cf-surface-2: #171b28;
+  --cf-surface-2-bottom: #121622;
+  --cf-surface-3: #1f2434;
+  --cf-sheet: #131722;
+
+  --cf-hairline: rgba(255, 255, 255, 0.1);
+  --cf-rim-top: rgba(255, 255, 255, 0.1);
+  --cf-rim-bottom: rgba(255, 255, 255, 0.04);
+
+  --cf-text-1: #f2f4fa;
+  --cf-text-2: #a3abbd;
+  --cf-text-3: #8c95aa;
+
+  --cf-accent-start: #7c7bff;
+  --cf-accent-end: #5b8cff;
+  --cf-accent-soft: rgba(124, 123, 255, 0.16);
+  --cf-indigo-text: #a9b4ff;
+
+  --cf-heat-low: #8c86ff;
+  --cf-heat-low-text: #b3aeff;
+  --cf-heat-mid: #ffa94d;
+  --cf-heat-mid-text: #ffc078;
+  --cf-heat-high: #ff7aa2;
+  --cf-heat-high-text: #ff9eb9;
+  --cf-top-peak-start: #ff9a7a;
+  --cf-top-peak-end: #ff6f9a;
+  --cf-on-top-peak: #14162a;
+
+  --cf-success: #3ddc97;
+  --cf-success-text: #6ee7b7;
+  --cf-success-bg: rgba(61, 220, 151, 0.16);
+  --cf-warning: #ffd166;
+  --cf-warning-text: #ffd166;
+  --cf-error: #f0524f;
+  --cf-error-text: #ffb4b4;
+  --cf-error-bg: rgba(240, 82, 79, 0.16);
+
+  --cf-cta-bg: #f2f4fa;
+  --cf-cta-fg: #14162a;
+
+  --cf-wash-indigo: rgba(124, 123, 255, 0.2);
+  --cf-wash-coral: rgba(255, 140, 170, 0.14);
+
+  --cf-shadow-1: 0 2px 8px rgba(0, 0, 0, 0.3), 0 8px 20px rgba(0, 0, 0, 0.28);
+  --cf-shadow-2: 0 6px 18px rgba(0, 0, 0, 0.38), 0 20px 42px rgba(0, 0, 0, 0.32);
+  --cf-shadow-3: 0 12px 28px rgba(0, 0, 0, 0.48), 0 24px 56px rgba(0, 0, 0, 0.42);
+  --cf-glass-bg: rgba(23, 27, 40, 0.78);
+  --cf-glass-blur: 18px;
+}
+
+/* Effects levels: Rich (default), Balanced (no blur), Lite (flat solid + hairline) */
+[data-effects="balanced"] {
+  --cf-glass-blur: 0px;
+  --cf-glass-bg: var(--cf-surface-2);
+  --cf-wash-indigo: transparent;
+  --cf-wash-coral: transparent;
+}
+
+[data-effects="lite"] {
+  --cf-glass-blur: 0px;
+  --cf-glass-bg: var(--cf-surface-2);
+  --cf-shadow-1: none;
+  --cf-shadow-2: none;
+  --cf-shadow-3: none;
+  --cf-wash-indigo: transparent;
+  --cf-wash-coral: transparent;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: "Inter", system-ui, -apple-system, sans-serif;
+    color: var(--cf-text-1);
+    background: linear-gradient(180deg, var(--cf-bg-top) 0%, var(--cf-bg-bottom) 100%);
+    min-height: 100%;
+    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    background-attachment: fixed;
+    position: relative;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    &:focus-visible {
+      outline: 2px solid var(--cf-accent-end);
+      outline-offset: 2px;
+    }
+  }
+}
+
+.cf-app-canvas {
+  min-height: 100dvh;
+  background-color: var(--cf-bg-bottom);
+  background-image:
+    radial-gradient(650px circle at 12% 4%, var(--cf-wash-indigo), transparent 60%),
+    radial-gradient(560px circle at 90% 10%, var(--cf-wash-coral), transparent 60%),
+    linear-gradient(180deg, var(--cf-bg-top) 0%, var(--cf-bg-bottom) 100%);
+  overflow-x: hidden;
+}
+
+.cf-card {
+  background: linear-gradient(180deg, var(--cf-surface-2) 0%, var(--cf-surface-2-bottom) 100%);
+  border: 1px solid var(--cf-hairline);
+  border-radius: 24px;
+  box-shadow: var(--cf-shadow-1);
+}
+
+[data-effects="lite"] .cf-card {
+  background: var(--cf-surface-2);
+}
+
+.cf-card-elevated {
+  background: linear-gradient(180deg, var(--cf-surface-2) 0%, var(--cf-surface-2-bottom) 100%);
+  border: 1px solid var(--cf-hairline);
+  border-radius: 24px;
+  box-shadow: var(--cf-shadow-2);
+}
+
+[data-effects="lite"] .cf-card-elevated {
+  background: var(--cf-surface-2);
+}
+
+.cf-glass {
+  background: var(--cf-glass-bg);
+  border: 1px solid var(--cf-hairline);
+  backdrop-filter: blur(var(--cf-glass-blur));
+  -webkit-backdrop-filter: blur(var(--cf-glass-blur));
+  box-shadow: var(--cf-shadow-2);
+}
+
+.cf-glass-float {
+  background: var(--cf-glass-bg);
+  border: 1px solid var(--cf-hairline);
+  backdrop-filter: blur(var(--cf-glass-blur));
+  -webkit-backdrop-filter: blur(var(--cf-glass-blur));
+  box-shadow: var(--cf-shadow-3);
+}
+
+.cf-recessed {
+  background: var(--cf-surface-3);
+  border: 1px solid var(--cf-hairline);
+  box-shadow: inset 0 1px 2px rgba(20, 22, 42, 0.08);
+}
+
+.dark .cf-recessed {
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+[data-effects="lite"] .cf-recessed {
+  box-shadow: none;
+}
+
+.cf-pill-accent {
+  background: linear-gradient(135deg, var(--cf-accent-start) 0%, var(--cf-accent-end) 100%);
+  color: #ffffff;
+}
+
+.cf-cta {
+  background: var(--cf-cta-bg);
+  color: var(--cf-cta-fg);
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Short landscape phone detection: use rail instead of bottom pill */
+@media (max-height: 500px) and (orientation: landscape) {
+  .cf-mobile-bottom-nav {
+    display: none !important;
+  }
+  .cf-rail-nav {
+    display: flex !important;
+    padding-top: 8px !important;
+    padding-bottom: 8px !important;
+    gap: 4px !important;
+    overflow-y: auto !important;
+  }
+  .cf-rail-nav button {
+    min-height: 44px !important;
+  }
+  .cf-rail-logo {
+    display: none !important;
+  }
+  .cf-header-logo {
+    display: none !important;
+  }
+  .cf-main-shell {
+    padding-left: 84px !important;
+    padding-bottom: 16px !important;
+  }
+}
+
+/* Respect reduced motion and Lite effects level */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+[data-effects="lite"] *,
+[data-effects="lite"] *::before,
+[data-effects="lite"] *::after {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.01ms !important;
+}
+
+/* Subtle custom scrollbars for split panes */
+.cf-pane-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--cf-hairline) transparent;
+}
+
+@media (min-width: 1024px) {
+  .cf-pane-sticky-header {
+    background: color-mix(in srgb, var(--cf-bg-top) 88%, transparent);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+}
+
+.cf-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.cf-no-scrollbar {
+  scrollbar-width: none;
+}
