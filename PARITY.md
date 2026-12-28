@@ -48,7 +48,7 @@ Authoritative appearance source: Compose theme tokens in `/app/src/main/java/com
 | **Video Tab**: Create clip / remote MP4 export | `ClipExporter.kt`, `VodDownloader.kt` | `src/domain/hlsClip.ts`, `src/services/hlsExporter.ts`, `src/services/localTrim.ts` | Implemented (browser-side `mux.js` MP4 remux for 16:9; `MediaRecorder` crop for 9:16) |
 | **Video Tab**: Open VOD at timestamp (`?t=XhYmZs`) | Web fallback | `src/components/VideoTab.tsx`, `src/domain/exporters.ts` | Implemented |
 | **Video Tab**: Local video file trim (`<video>` + `MediaRecorder`/`captureStream`, honest resolution & format) | Web fallback | `src/components/VideoTab.tsx`, `src/services/localTrim.ts` | Implemented |
-| **Video Tab**: Export single peak CSV / JSON | Web fallback | `src/components/VideoTab.tsx`, `src/domain/exporters.ts` | Implemented |
+| **Video Tab**: Export peaks CSV / JSON | Web fallback | `src/components/VideoTab.tsx`, `src/domain/exporters.ts` | Implemented |
 | **Clips Tab**: Sub-tabs with counts (Queue, Saved, History) | `ui/tabs/ClipsTab.kt` | `src/components/ClipsTab.tsx` | Implemented |
 | **Clips Tab**: Queue jobs (status, retry/cancel/dismiss) + Unsaved clips (Save/Download/Preview/Delete) | `ui/tabs/ClipsTab.kt`, `UnsavedClipsStore.kt` | `src/components/ClipsTab.tsx`, `src/services/storage.ts` | Implemented |
 | **Clips Tab**: Saved clips grouped by VOD (Download/Preview/Delete) | `ui/tabs/ClipsTab.kt`, `SavedClipsStore.kt` | `src/components/ClipsTab.tsx`, `src/services/storage.ts` | Implemented |

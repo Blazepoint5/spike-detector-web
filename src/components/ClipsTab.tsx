@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import {
   Bookmark,
   Download,
@@ -6,6 +7,7 @@ import {
   History,
   Play,
   Trash2,
+  X,
 } from 'lucide-react';
 import { buildTwitchVodTimestampUrl } from '../domain/exporters.ts';
 import { formatCompactCount, formatCompactDuration, formatTimestamp } from '../domain/timeFormat.ts';
@@ -26,6 +28,7 @@ interface ClipsTabProps {
   historyEntries: VodHistoryEntry[];
   onDeleteQueueJob: (jobId: string) => void;
   onSaveClip: (clipId: string) => void;
+  onSaveAllUnsaved: () => void;
   onDeleteClip: (clipId: string) => void;
   onDownloadClip: (clip: StoredClipEntry) => void;
   onLoadHistory: (entry: VodHistoryEntry) => void;
@@ -41,6 +44,7 @@ export function ClipsTab({
   historyEntries,
   onDeleteQueueJob,
   onSaveClip,
+  onSaveAllUnsaved,
   onDeleteClip,
   onDownloadClip,
   onLoadHistory,
@@ -50,6 +54,30 @@ export function ClipsTab({
   const unsavedClips = clips.filter((c) => !c.saved);
   const savedClips = clips.filter((c) => c.saved);
   const queueCount = queueJobs.length + unsavedClips.length;
+
+  const [previewClip, setPreviewClip] = useState<StoredClipEntry | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!previewClip?.blob) {
+      setPreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(previewClip.blob);
+    setPreviewUrl(url);
+    return () => {
+      URL.revokeObjectURL(url);
+    };
+  }, [previewClip]);
+
+  useEffect(() => {
+    if (!previewClip) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPreviewClip(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [previewClip]);
 
   return (
     <div className="space-y-4">
@@ -158,11 +186,28 @@ export function ClipsTab({
                 );
               })}
 
+              {unsavedClips.length > 1 && (
+                <div className="cf-recessed rounded-[18px] px-3.5 py-2 flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-medium text-[var(--cf-text-2)] tnum">
+                    {unsavedClips.length} exported clip{unsavedClips.length === 1 ? '' : 's'} awaiting save
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onSaveAllUnsaved}
+                    className="cf-cta inline-flex items-center gap-1.5 rounded-full px-3.5 min-h-[34px] text-[12px] font-semibold cursor-pointer"
+                  >
+                    <Bookmark className="h-3.5 w-3.5" />
+                    Save all ({unsavedClips.length})
+                  </button>
+                </div>
+              )}
+
               {unsavedClips.map((clip) => (
                 <ClipItemCard
                   key={clip.id}
                   clip={clip}
                   onSave={() => onSaveClip(clip.id)}
+                  onPreview={() => setPreviewClip(clip)}
                   onDownload={() => onDownloadClip(clip)}
                   onDelete={() => onDeleteClip(clip.id)}
                 />
@@ -180,7 +225,7 @@ export function ClipsTab({
               <Bookmark className="h-7 w-7 mx-auto text-[var(--cf-text-3)]" />
               <p className="text-[14px] font-semibold text-[var(--cf-text-1)]">No saved clips yet</p>
               <p className="text-[13px] text-[var(--cf-text-2)]">
-                Trimmed local clips saved in this browser are stored in IndexedDB and survive refreshes.
+                Exported VOD clips and trimmed local clips saved in this browser are stored in IndexedDB and survive refreshes.
               </p>
             </div>
           ) : (
@@ -188,6 +233,7 @@ export function ClipsTab({
               <ClipItemCard
                 key={clip.id}
                 clip={clip}
+                onPreview={() => setPreviewClip(clip)}
                 onDownload={() => onDownloadClip(clip)}
                 onDelete={() => onDeleteClip(clip.id)}
               />
@@ -278,6 +324,47 @@ export function ClipsTab({
           )}
         </div>
       )}
+      {previewClip && previewUrl && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-[2px]"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setPreviewClip(null);
+          }}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Preview ${previewClip.clipLabel}`}
+        >
+          <div className="cf-card-elevated w-full max-w-2xl rounded-[24px] p-4 space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="text-[16px] font-semibold text-[var(--cf-text-1)] truncate">
+                  {previewClip.clipLabel}
+                </h3>
+                <p className="text-[12px] text-[var(--cf-text-2)] tnum">
+                  {formatTimestamp(previewClip.startSec)} – {formatTimestamp(previewClip.endSec)} · {previewClip.outputResolution}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewClip(null)}
+                aria-label="Close preview"
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--cf-surface-3)] text-[var(--cf-text-1)] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="rounded-[16px] bg-black overflow-hidden flex items-center justify-center max-h-[65dvh]">
+              <video
+                src={previewUrl}
+                controls
+                autoPlay
+                playsInline
+                className="w-full max-h-[65dvh] object-contain"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -285,11 +372,13 @@ export function ClipsTab({
 function ClipItemCard({
   clip,
   onSave,
+  onPreview,
   onDownload,
   onDelete,
 }: {
   clip: StoredClipEntry;
   onSave?: () => void;
+  onPreview: () => void;
   onDownload: () => void;
   onDelete: () => void;
 }) {
@@ -304,7 +393,9 @@ function ClipItemCard({
             {formatTimestamp(clip.startSec)} – {formatTimestamp(clip.endSec)} · {clip.outputResolution} · {formatFileSizeMb(clip.fileSizeBytes)}
           </p>
           <p className="text-[11px] text-[var(--cf-text-3)]">
-            {clip.aspect} · {clip.mimeType.split(';')[0]} · {clip.sourceType === 'local_file' ? 'Local file' : 'Remote VOD'}
+            {clip.aspect} · {clip.mimeType.split(';')[0]} ·{' '}
+            {clip.sourceType === 'local_file' ? 'Local file' : 'Remote VOD'}
+            {onSave ? ' · Downloaded · Save to keep in library' : ''}
           </p>
         </div>
       </div>
@@ -320,6 +411,15 @@ function ClipItemCard({
             Save
           </button>
         )}
+        <button
+          type="button"
+          onClick={onPreview}
+          disabled={!clip.blob}
+          className="cf-recessed inline-flex items-center gap-1.5 rounded-full px-3.5 min-h-[40px] text-[12px] font-semibold text-[var(--cf-text-1)] disabled:opacity-45 cursor-pointer"
+        >
+          <Play className="h-3.5 w-3.5 fill-current" />
+          Preview
+        </button>
         <button
           type="button"
           onClick={onDownload}

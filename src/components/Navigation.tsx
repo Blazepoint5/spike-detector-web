@@ -79,18 +79,6 @@ export function Navigation({
         </div>
 
         <div className="flex flex-col items-center gap-2 w-full">
-          {/* Tablet shortcut; desktop >=1024px keeps JSON import inside Left Analyze card */}
-          <button
-            type="button"
-            onClick={onImportJson}
-            disabled={disableImport}
-            title="Import TwitchDownloader chat .json"
-            aria-label="Import local chat JSON file"
-            className="lg:hidden flex flex-col items-center justify-center gap-0.5 w-full min-h-[48px] rounded-2xl text-[10px] font-semibold text-[var(--cf-text-2)] hover:bg-[var(--cf-surface-3)]/60 hover:text-[var(--cf-text-1)] disabled:opacity-45 cursor-pointer"
-          >
-            <FileJson className="h-[18px] w-[18px]" />
-            <span>Import</span>
-          </button>
           <button
             type="button"
             onClick={onOpenSettings}

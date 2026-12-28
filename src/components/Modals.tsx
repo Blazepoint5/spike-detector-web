@@ -9,6 +9,7 @@ import {
   type TimeframeRange,
   type VodQuality,
 } from '../domain/types.ts';
+import type { BatchSourceMode } from '../domain/workbenchState.ts';
 import {
   formatCompactDuration,
   formatTimestamp,
@@ -72,7 +73,6 @@ export function TimeframeSheet({
   initialRange,
   vodLengthSeconds,
   fetchOnlyTimeframe,
-  onToggleFetchOnlyTimeframe,
   onApply,
   onClear,
   onClose,
@@ -80,8 +80,7 @@ export function TimeframeSheet({
   initialRange: TimeframeRange;
   vodLengthSeconds: number | null;
   fetchOnlyTimeframe: boolean;
-  onToggleFetchOnlyTimeframe: (next: boolean) => void;
-  onApply: (range: TimeframeRange) => void;
+  onApply: (range: TimeframeRange, nextFetchOnly: boolean) => void;
   onClear: () => void;
   onClose: () => void;
 }) {
@@ -91,7 +90,12 @@ export function TimeframeSheet({
   const [endText, setEndText] = useState(
     initialRange.endSec !== null ? formatTimestamp(initialRange.endSec) : ''
   );
+  const [draftFetchOnly, setDraftFetchOnly] = useState(fetchOnlyTimeframe);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDraftFetchOnly(fetchOnlyTimeframe);
+  }, [fetchOnlyTimeframe]);
 
   const handleApply = () => {
     const startSec = startText.trim() ? parseFlexibleTimestamp(startText) : null;
@@ -119,7 +123,7 @@ export function TimeframeSheet({
       return;
     }
     setError(null);
-    onApply({ startSec, endSec });
+    onApply({ startSec, endSec }, draftFetchOnly);
     onClose();
   };
 
@@ -208,8 +212,8 @@ export function TimeframeSheet({
         </div>
         <input
           type="checkbox"
-          checked={fetchOnlyTimeframe}
-          onChange={(e) => onToggleFetchOnlyTimeframe(e.target.checked)}
+          checked={draftFetchOnly}
+          onChange={(e) => setDraftFetchOnly(e.target.checked)}
           className="h-4 w-4 accent-[var(--cf-accent-end)] cursor-pointer shrink-0"
         />
       </label>
@@ -334,7 +338,8 @@ export function BatchClipSheet({
   qualities,
   initialQuality,
   isLoadingQualities,
-  hasVodInfo,
+  sourceMode,
+  localFileName,
   onRefreshQualities,
   onQueue,
   onClose,
@@ -346,7 +351,8 @@ export function BatchClipSheet({
   qualities: VodQuality[];
   initialQuality: VodQuality | null;
   isLoadingQualities: boolean;
-  hasVodInfo: boolean;
+  sourceMode: BatchSourceMode;
+  localFileName?: string | null;
   onRefreshQualities: () => void;
   onQueue: (targets: BatchClipTarget[], aspect: AspectMode, quality: VodQuality | null) => void;
   onClose: () => void;
@@ -459,7 +465,7 @@ export function BatchClipSheet({
           ))}
         </div>
 
-        {hasVodInfo && (
+        {sourceMode === 'remote_vod' && (
           <div className="cf-recessed rounded-[16px] px-3.5 py-2.5 flex items-center justify-between gap-2">
             <span className="text-[12px] font-semibold text-[var(--cf-text-2)] shrink-0">Quality</span>
             {qualities.length > 0 ? (
@@ -489,6 +495,22 @@ export function BatchClipSheet({
               </button>
             )}
           </div>
+        )}
+
+        {sourceMode === 'local_file' && (
+          <p className="cf-recessed rounded-[14px] px-3.5 py-2 text-[12px] text-[var(--cf-text-2)]">
+            Sequentially trims {targets.length} clip{targets.length === 1 ? '' : 's'} from{' '}
+            <span className="font-semibold text-[var(--cf-text-1)]">{localFileName || 'your local video'}</span> in browser.
+          </p>
+        )}
+
+        {sourceMode === 'none' && (
+          <p
+            role="alert"
+            className="rounded-[14px] px-3.5 py-2.5 text-[12px] font-medium bg-[var(--cf-error-bg)] text-[var(--cf-error-text)]"
+          >
+            Attach a Twitch VOD or a local video (in Video tab) before batch exporting.
+          </p>
         )}
 
         <div className="space-y-2 max-h-[240px] overflow-y-auto cf-pane-scroll pr-1">
@@ -595,12 +617,14 @@ export function BatchClipSheet({
             onQueue(targets, aspect, chosenQuality);
             onClose();
           }}
-          disabled={targets.length === 0}
+          disabled={targets.length === 0 || sourceMode === 'none'}
           className="cf-cta w-full rounded-full min-h-[48px] px-5 text-[14px] font-semibold disabled:opacity-45 cursor-pointer"
         >
-          {hasVodInfo
+          {sourceMode === 'remote_vod'
             ? `Batch clip (${targets.length})`
-            : `Queue ${targets.length} Local Trim${targets.length === 1 ? '' : 's'}`}
+            : sourceMode === 'local_file'
+              ? `Batch trim local video (${targets.length})`
+              : 'Batch clip (VOD or video needed)'}
         </button>
       </div>
     </ModalBackdrop>

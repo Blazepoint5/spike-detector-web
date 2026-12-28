@@ -79,6 +79,8 @@ export interface ChatTabProps {
   onExportCsv: () => void;
   onExportJson: () => void;
   hasCachedChat: boolean;
+  needsReanalyzeForTimeframe: boolean;
+  onOpenSettings: () => void;
 }
 
 export function ChatAnalysisSection(props: ChatTabProps) {
@@ -115,6 +117,8 @@ export function ChatAnalysisSection(props: ChatTabProps) {
     onClearSearch,
     displayedMoments,
     hasCachedChat,
+    needsReanalyzeForTimeframe,
+    onOpenSettings,
   } = props;
 
   const [showFiltersBar, setShowFiltersBar] = useState(false);
@@ -242,12 +246,12 @@ export function ChatAnalysisSection(props: ChatTabProps) {
           </button>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={onAnalyze}
             disabled={isBusy || !vodInput.trim()}
-            className="cf-cta flex-1 inline-flex items-center justify-center gap-2 rounded-full min-h-[46px] px-5 text-[14px] font-semibold hover:opacity-90 disabled:opacity-45 cursor-pointer"
+            className="cf-cta flex-1 min-w-[100px] inline-flex items-center justify-center gap-2 rounded-full min-h-[46px] px-3 sm:px-4 text-[14px] font-semibold hover:opacity-90 disabled:opacity-45 cursor-pointer"
           >
             {isFetchingChat ? (
               <>
@@ -256,7 +260,7 @@ export function ChatAnalysisSection(props: ChatTabProps) {
               </>
             ) : (
               <>
-                <Sparkles className="h-4 w-4" />
+                <Sparkles className="h-4 w-4 shrink-0" />
                 Analyze
               </>
             )}
@@ -267,10 +271,11 @@ export function ChatAnalysisSection(props: ChatTabProps) {
             onClick={onImportJson}
             disabled={isBusy}
             title="Import TwitchDownloader chat .json"
-            className="hidden sm:inline-flex cf-recessed items-center justify-center gap-1.5 rounded-full min-h-[46px] px-4 text-[13px] font-semibold text-[var(--cf-text-1)] hover:opacity-90 disabled:opacity-45 cursor-pointer"
+            aria-label="Import offline TwitchDownloader chat JSON"
+            className="hidden sm:inline-flex cf-recessed items-center justify-center gap-1.5 rounded-full min-h-[46px] px-3 text-[13px] font-semibold text-[var(--cf-text-1)] hover:opacity-90 disabled:opacity-45 cursor-pointer whitespace-nowrap shrink-0"
           >
-            <FileJson className="h-4 w-4" />
-            JSON
+            <FileJson className="h-4 w-4 shrink-0" />
+            Import .json
           </button>
         </div>
       </div>
@@ -335,18 +340,44 @@ export function ChatAnalysisSection(props: ChatTabProps) {
         )}
       </div>
 
+      {/* Explicit prompt when timeframe widened past a partial chat fetch */}
+      {needsReanalyzeForTimeframe && (
+        <div
+          role="status"
+          className="cf-card p-3 flex flex-wrap items-center justify-between gap-2.5 border border-[var(--cf-warning)]/45"
+        >
+          <div className="flex items-start gap-2 min-w-0 flex-1">
+            <AlertTriangle className="h-4 w-4 text-[var(--cf-warning-text)] shrink-0 mt-0.5" />
+            <p className="text-[12px] font-medium text-[var(--cf-text-1)]">
+              Timeframe extends beyond the loaded chat slice. Re-analyze to load the updated range.
+            </p>
+          </div>
+          {vodInput.trim() && (
+            <button
+              type="button"
+              onClick={onAnalyze}
+              disabled={isBusy}
+              className="cf-cta inline-flex items-center gap-1.5 rounded-full px-3.5 min-h-[36px] text-[12px] font-semibold cursor-pointer disabled:opacity-45 shrink-0"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Re-analyze
+            </button>
+          )}
+        </div>
+      )}
+
       {/* VOD Info Card */}
       {(vodInfo || importedFileName) && (
-        <div className="cf-card p-3 flex items-center gap-3">
+        <div className="cf-card p-3 flex items-center gap-3 overflow-hidden">
           {thumbUrl ? (
             <img
               src={thumbUrl}
               alt=""
-              className="h-[64px] w-[112px] shrink-0 rounded-[14px] object-cover bg-[var(--cf-surface-3)]"
+              className="h-[56px] w-[88px] lg:h-[64px] lg:w-[112px] shrink-0 rounded-[14px] object-cover bg-[var(--cf-surface-3)]"
               loading="lazy"
             />
           ) : (
-            <div className="h-[64px] w-[96px] shrink-0 rounded-[14px] bg-[var(--cf-surface-3)] flex items-center justify-center text-[var(--cf-text-3)]">
+            <div className="h-[56px] w-[76px] lg:h-[64px] lg:w-[96px] shrink-0 rounded-[14px] bg-[var(--cf-surface-3)] flex items-center justify-center text-[var(--cf-text-3)]">
               <FileJson className="h-6 w-6" />
             </div>
           )}
@@ -469,6 +500,15 @@ export function ChatAnalysisSection(props: ChatTabProps) {
               <SlidersHorizontal className="h-3.5 w-3.5" />
               Filters
               {showFiltersBar ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="lg:hidden inline-flex items-center gap-1 rounded-full bg-[var(--cf-accent-soft)] text-[var(--cf-indigo-text)] px-3 py-1.5 text-[12px] font-semibold cursor-pointer hover:opacity-90"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              Tune
             </button>
           </div>
 
@@ -668,7 +708,7 @@ export function ChatAnalysisSection(props: ChatTabProps) {
 
       {/* Empty Welcome State before analysis */}
       {!analysis && !isFetchingChat && (
-        <div className="cf-card p-6 text-center space-y-3">
+        <div className="cf-card p-6 text-center space-y-3.5">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--cf-accent-soft)] text-[var(--cf-indigo-text)]">
             <Sparkles className="h-6 w-6" />
           </div>
@@ -678,6 +718,17 @@ export function ChatAnalysisSection(props: ChatTabProps) {
           <p className="text-[14px] text-[var(--cf-text-2)] max-w-sm mx-auto">
             Paste a Twitch VOD link or ID above to scan chat spikes, or import a TwitchDownloader chat <span className="font-semibold">.json</span> file offline.
           </p>
+          <div className="pt-0.5 sm:hidden">
+            <button
+              type="button"
+              onClick={onImportJson}
+              disabled={isBusy}
+              className="cf-recessed inline-flex items-center justify-center gap-2 rounded-full min-h-[44px] px-4 text-[13px] font-semibold text-[var(--cf-text-1)] hover:opacity-90 disabled:opacity-45 cursor-pointer"
+            >
+              <FileJson className="h-4 w-4 text-[var(--cf-indigo-text)]" />
+              Import chat .json
+            </button>
+          </div>
         </div>
       )}
     </div>
@@ -703,12 +754,17 @@ export function PeakListSection(props: ChatTabProps) {
     onClipPeak,
     onExportCsv,
     onExportJson,
+    timeframe,
+    onClearTimeframe,
+    onOpenSettings,
   } = props;
 
   if (!analysis) {
     return (
-      <div className="cf-card p-6 text-center text-[14px] text-[var(--cf-text-2)]">
-        Peak moments will appear here after analyzing a VOD or importing chat JSON.
+      <div className="lg:pt-4">
+        <div className="cf-card p-6 text-center text-[14px] text-[var(--cf-text-2)]">
+          Peak moments will appear here after analyzing a VOD or importing chat JSON.
+        </div>
       </div>
     );
   }
@@ -717,17 +773,18 @@ export function PeakListSection(props: ChatTabProps) {
   const highestIdx = findHighestScoringPeakIndex(displayedMoments);
   const allSelected =
     displayedMoments.length > 0 && selectedPeakIndices.size === displayedMoments.length;
+  const tfActive = isTimeframeActive(timeframe);
 
   return (
-    <div className="space-y-3">
+    <div className={`space-y-3 ${isMultiSelectMode ? 'pb-24 lg:pb-0' : ''}`}>
       <div className="lg:sticky lg:top-0 lg:z-10 cf-pane-sticky-header lg:pt-4 lg:pb-2.5 lg:-mx-2 lg:px-2 space-y-2.5">
-        <div className="flex items-start justify-between gap-2 px-0.5">
-          <div className="min-w-0 flex-1">
-            <h2 className="text-[20px] font-semibold tracking-[-0.02em] text-[var(--cf-text-1)]">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-0.5">
+          <div className="min-w-[175px] flex-1">
+            <h2 className="text-[20px] font-semibold tracking-[-0.02em] text-[var(--cf-text-1)] leading-tight">
               {isSearchActive ? 'Search Results' : 'Peak Moments'}
             </h2>
             {!isSearchActive && displayedMoments.length > 0 && (
-              <p className="text-[11px] font-medium text-[var(--cf-text-2)]">
+              <p className="text-[11px] font-medium text-[var(--cf-text-2)] mt-0.5">
                 Ordered chronologically · ★ marks highest score
               </p>
             )}
@@ -739,22 +796,22 @@ export function PeakListSection(props: ChatTabProps) {
                 <button
                   type="button"
                   onClick={onExportCsv}
-                  title="Export peaks as CSV"
-                  aria-label="Export peaks as CSV"
-                  className="cf-recessed inline-flex items-center gap-1 rounded-full px-3 min-h-[38px] text-[12px] font-semibold text-[var(--cf-text-1)] cursor-pointer"
+                  title="Export detected peaks as CSV"
+                  aria-label="Export peaks CSV"
+                  className="cf-recessed inline-flex items-center gap-1 rounded-full px-2.5 min-h-[38px] text-[12px] font-semibold text-[var(--cf-text-1)] cursor-pointer whitespace-nowrap"
                 >
                   <Download className="h-3.5 w-3.5" />
-                  CSV
+                  Peaks CSV
                 </button>
                 <button
                   type="button"
                   onClick={onExportJson}
-                  title="Export peaks as JSON"
-                  aria-label="Export peaks as JSON"
-                  className="cf-recessed inline-flex items-center gap-1 rounded-full px-3 min-h-[38px] text-[12px] font-semibold text-[var(--cf-text-1)] cursor-pointer"
+                  title="Export detected peaks as JSON"
+                  aria-label="Export peaks JSON"
+                  className="cf-recessed inline-flex items-center gap-1 rounded-full px-2.5 min-h-[38px] text-[12px] font-semibold text-[var(--cf-text-1)] cursor-pointer whitespace-nowrap"
                 >
                   <Download className="h-3.5 w-3.5" />
-                  JSON
+                  Peaks JSON
                 </button>
               </>
             )}
@@ -774,29 +831,37 @@ export function PeakListSection(props: ChatTabProps) {
               </button>
             ) : (
               <>
-                <button
-                  type="button"
-                  onClick={onOpenBatchSheet}
-                  disabled={selectedPeakIndices.size === 0}
-                  className="cf-cta flex-1 min-w-[120px] inline-flex items-center justify-center gap-1.5 rounded-full min-h-[44px] px-4 text-[13px] font-semibold disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
-                >
-                  <Layers className="h-4 w-4" />
-                  Batch ({selectedPeakIndices.size})
-                </button>
-                <button
-                  type="button"
-                  onClick={onSelectAllOrClear}
-                  className="cf-recessed inline-flex items-center justify-center rounded-full px-3.5 min-h-[44px] text-[13px] font-semibold text-[var(--cf-text-1)] cursor-pointer shrink-0"
-                >
-                  {allSelected ? 'Deselect' : 'Select all'}
-                </button>
-                <button
-                  type="button"
-                  onClick={onToggleMultiSelect}
-                  className="cf-recessed inline-flex items-center justify-center rounded-full px-3.5 min-h-[44px] text-[13px] font-semibold text-[var(--cf-text-2)] hover:text-[var(--cf-error-text)] cursor-pointer shrink-0"
-                >
-                  Cancel
-                </button>
+                <div className="lg:hidden w-full flex items-center justify-between gap-2 px-2 py-1 text-[12px]">
+                  <span className="font-semibold text-[var(--cf-text-1)] tnum">
+                    {selectedPeakIndices.size} of {displayedMoments.length} selected
+                  </span>
+                  <span className="text-[var(--cf-text-2)]">Use bar below to batch</span>
+                </div>
+                <div className="hidden lg:flex w-full flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={onOpenBatchSheet}
+                    disabled={selectedPeakIndices.size === 0}
+                    className="cf-cta flex-1 min-w-[120px] inline-flex items-center justify-center gap-1.5 rounded-full min-h-[44px] px-4 text-[13px] font-semibold disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+                  >
+                    <Layers className="h-4 w-4" />
+                    Batch ({selectedPeakIndices.size})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onSelectAllOrClear}
+                    className="cf-recessed inline-flex items-center justify-center rounded-full px-3.5 min-h-[44px] text-[13px] font-semibold text-[var(--cf-text-1)] cursor-pointer shrink-0 whitespace-nowrap"
+                  >
+                    {allSelected ? 'Deselect' : 'Select all'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onToggleMultiSelect}
+                    className="cf-recessed inline-flex items-center justify-center rounded-full px-3.5 min-h-[44px] text-[13px] font-semibold text-[var(--cf-text-2)] hover:text-[var(--cf-error-text)] cursor-pointer shrink-0 whitespace-nowrap"
+                  >
+                    Cancel
+                  </button>
+                </div>
               </>
             )}
           </div>
@@ -823,16 +888,38 @@ export function PeakListSection(props: ChatTabProps) {
       )}
 
       {displayedMoments.length === 0 ? (
-        <div className="cf-card p-6 text-center text-[14px] text-[var(--cf-text-2)]">
-          {isSearchActive
-            ? `No moments matched "${activeSearchQuery}". Try different keywords or expand your timeframe.`
-            : 'No peaks passed the current filter threshold. Try turning off Smart filter in Settings or expanding the timeframe.'}
+        <div className="cf-card p-6 text-center space-y-3 text-[14px] text-[var(--cf-text-2)]">
+          <p>
+            {isSearchActive
+              ? `No moments matched "${activeSearchQuery}". Try different keywords or expand your timeframe.`
+              : 'No peaks passed the current filter threshold. Adjust Smart filter in Settings or expand your timeframe.'}
+          </p>
+          {!isSearchActive && (
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="cf-recessed rounded-full px-4 min-h-[40px] text-[13px] font-semibold text-[var(--cf-text-1)] cursor-pointer"
+              >
+                Open Settings
+              </button>
+              {tfActive && (
+                <button
+                  type="button"
+                  onClick={onClearTimeframe}
+                  className="cf-recessed rounded-full px-4 min-h-[40px] text-[13px] font-semibold text-[var(--cf-indigo-text)] cursor-pointer"
+                >
+                  Reset timeframe
+                </button>
+              )}
+            </div>
+          )}
         </div>
       ) : (
         <div className="space-y-2.5">
           {displayedMoments.map((peak, idx) => (
             <PeakCard
-              key={`${peak.t}-${idx}`}
+              key={`${peak.t}-${peak.msgs}-${idx}`}
               peak={peak}
               number={idx + 1}
               isHighestScoring={highestIdx === idx}
@@ -845,6 +932,39 @@ export function PeakListSection(props: ChatTabProps) {
               onClip={() => onClipPeak(idx)}
             />
           ))}
+        </div>
+      )}
+
+      {/* Sticky mobile/tablet (<1024px) multi-select action bar */}
+      {isMultiSelectMode && displayedMoments.length > 0 && (
+        <div
+          role="region"
+          aria-label="Batch selection actions"
+          className="lg:hidden fixed left-3 right-3 sm:left-[88px] sm:right-5 bottom-[84px] sm:bottom-4 z-30 cf-glass-float rounded-[24px] p-2 flex items-center gap-2"
+        >
+          <button
+            type="button"
+            onClick={onOpenBatchSheet}
+            disabled={selectedPeakIndices.size === 0}
+            className="cf-cta flex-1 min-w-[110px] inline-flex items-center justify-center gap-1.5 rounded-full min-h-[44px] px-3.5 text-[13px] font-semibold disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+          >
+            <Layers className="h-4 w-4 shrink-0" />
+            Batch ({selectedPeakIndices.size})
+          </button>
+          <button
+            type="button"
+            onClick={onSelectAllOrClear}
+            className="cf-recessed inline-flex items-center justify-center rounded-full px-3 min-h-[44px] text-[13px] font-semibold text-[var(--cf-text-1)] cursor-pointer shrink-0 whitespace-nowrap"
+          >
+            {allSelected ? 'Deselect' : 'Select all'}
+          </button>
+          <button
+            type="button"
+            onClick={onToggleMultiSelect}
+            className="cf-recessed inline-flex items-center justify-center rounded-full px-3 min-h-[44px] text-[13px] font-semibold text-[var(--cf-text-2)] hover:text-[var(--cf-error-text)] cursor-pointer shrink-0 whitespace-nowrap"
+          >
+            Cancel
+          </button>
         </div>
       )}
     </div>

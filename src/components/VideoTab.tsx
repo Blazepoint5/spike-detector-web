@@ -229,7 +229,7 @@ export function VideoTab({
       </div>
 
       {/* Preview Stage */}
-      <div className="rounded-[24px] bg-[var(--cf-video-black)] border border-[var(--cf-hairline)] overflow-hidden relative flex items-center justify-center">
+      <div className="rounded-[24px] bg-[var(--cf-video-black)] border border-[var(--cf-hairline)] overflow-hidden relative isolate transform-gpu [contain:layout_paint] flex items-center justify-center">
         <div
           className={`relative w-full overflow-hidden flex items-center justify-center ${
             aspectMode === '9:16' ? 'max-w-[260px] aspect-[9/16] mx-auto my-2 rounded-[16px] bg-black' : 'aspect-video'
@@ -310,7 +310,12 @@ export function VideoTab({
 
       {localFile && (
         <div className="cf-card px-3.5 py-2.5 flex items-center justify-between gap-2 text-[12px]">
-          <span className="truncate font-medium text-[var(--cf-text-1)]">{localFile.name}</span>
+          <div className="min-w-0">
+            <p className="truncate font-semibold text-[var(--cf-text-1)]">{localFile.name}</p>
+            <p className="text-[11px] text-[var(--cf-text-2)]">
+              Trimming attached local video — Twitch VOD preview &amp; remote export paused
+            </p>
+          </div>
           <button
             type="button"
             onClick={onClearLocalFile}
@@ -322,7 +327,7 @@ export function VideoTab({
       )}
 
       {/* Aspect Toggle (16:9 / 9:16) */}
-      <div className="cf-recessed rounded-full p-1 grid grid-cols-2 gap-1">
+      <div className="cf-recessed rounded-full p-1 grid grid-cols-2 gap-1 isolate overflow-hidden">
         {(['16:9', '9:16'] as AspectMode[]).map((mode) => (
           <button
             key={mode}
@@ -482,6 +487,9 @@ export function VideoTab({
             >
               Apply padding to peaks
             </button>
+            <p className="text-[11px] text-[var(--cf-text-3)]">
+              Applies -{draftPreRoll}s / +{draftPostRoll}s globally to peaks; keeps active Start/End edits when customized.
+            </p>
           </div>
         )}
       </div>
@@ -567,28 +575,28 @@ export function VideoTab({
                 Trim local video file
               </button>
             </div>
-
-            {hasPeaks && (
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={onExportPeaksCsv}
-                  className="cf-recessed flex-1 inline-flex items-center justify-center gap-1.5 rounded-full min-h-[40px] px-3 text-[12px] font-semibold text-[var(--cf-text-1)] cursor-pointer"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  Export peaks CSV
-                </button>
-                <button
-                  type="button"
-                  onClick={onExportPeaksJson}
-                  className="cf-recessed flex-1 inline-flex items-center justify-center gap-1.5 rounded-full min-h-[40px] px-3 text-[12px] font-semibold text-[var(--cf-text-1)] cursor-pointer"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  Export peaks JSON
-                </button>
-              </div>
-            )}
           </div>
+        </div>
+      )}
+
+      {hasPeaks && (
+        <div className="cf-card p-3 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onExportPeaksCsv}
+            className="cf-recessed flex-1 inline-flex items-center justify-center gap-1.5 rounded-full min-h-[40px] px-3 text-[12px] font-semibold text-[var(--cf-text-1)] whitespace-nowrap cursor-pointer"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Peaks CSV
+          </button>
+          <button
+            type="button"
+            onClick={onExportPeaksJson}
+            className="cf-recessed flex-1 inline-flex items-center justify-center gap-1.5 rounded-full min-h-[40px] px-3 text-[12px] font-semibold text-[var(--cf-text-1)] whitespace-nowrap cursor-pointer"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Peaks JSON
+          </button>
         </div>
       )}
 

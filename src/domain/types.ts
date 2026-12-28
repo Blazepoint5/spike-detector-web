@@ -211,7 +211,14 @@ export interface VodHistoryEntry {
 export type StatusPillState =
   | { kind: 'hidden' }
   | { kind: 'running'; text: string; progress: number | null; cancellable: boolean }
-  | { kind: 'completed'; text: string };
+  | {
+      kind: 'completed';
+      text: string;
+      tone?: 'success' | 'warning';
+      persistent?: boolean;
+      action?: 'retry_chunks';
+      stamp?: number;
+    };
 
 export function estimateClipSizeMb(quality: VodQuality | null | undefined, durationSec: number): number | null {
   if (!quality || quality.bandwidth <= 0 || durationSec <= 0) return null;

@@ -19,12 +19,14 @@ import {
 import { useEffect, useState } from 'react';
 import {
   APP_VERSION,
-  HISTORY_LIMIT_OPTIONS,
-  PC_HISTORY_LIMIT_OPTIONS,
   type EffectsLevel,
   type ThemePreference,
   type TuneParams,
 } from '../domain/types.ts';
+import {
+  UNIFIED_HISTORY_LIMIT_OPTIONS,
+  validateNumericTuneDraft,
+} from '../domain/workbenchState.ts';
 import { getStorageUsage } from '../services/storage.ts';
 
 interface SettingsScreenProps {
@@ -115,37 +117,39 @@ export function SettingsScreen({
     return () => window.removeEventListener('keydown', onKey);
   }, [onBack]);
 
-  const toInt = (raw: string, fallback: number, min = 0) => {
-    const n = Number.parseInt(raw, 10);
-    return Number.isFinite(n) && n >= min ? n : fallback;
-  };
+  const validation = validateNumericTuneDraft(
+    { top, autoBucket, bucket, gap, maxGap, before, after },
+    currentParams.bucket
+  );
 
   const hasChanges =
     smartFilter !== currentParams.smartFilter ||
-    Number.parseInt(top, 10) !== currentParams.top ||
+    validation.parsed.top !== currentParams.top ||
     autoBucket !== currentParams.autoBucket ||
-    (!autoBucket && Number.parseInt(bucket, 10) !== currentParams.bucket) ||
-    Number.parseInt(gap, 10) !== currentParams.gap ||
-    Number.parseInt(maxGap, 10) !== currentParams.maxGap ||
-    Number.parseInt(before, 10) !== currentParams.before ||
-    Number.parseInt(after, 10) !== currentParams.after ||
+    (!autoBucket && validation.parsed.bucket !== currentParams.bucket) ||
+    validation.parsed.gap !== currentParams.gap ||
+    validation.parsed.maxGap !== currentParams.maxGap ||
+    validation.parsed.before !== currentParams.before ||
+    validation.parsed.after !== currentParams.after ||
     clampToTimeframe !== currentParams.clampToTimeframe ||
     fetchOnlyTimeframe !== currentParams.fetchOnlyTimeframe ||
     historyLimit !== currentHistoryLimit ||
     fastLandscapeExport !== currentFastLandscape;
 
+  const canApply = hasChanges && validation.valid;
+
   const handleApply = () => {
-    if (!hasChanges) return;
+    if (!canApply) return;
     onApplyDraft({
       params: {
         smartFilter,
-        top: toInt(top, currentParams.top, 1),
+        top: validation.parsed.top,
         autoBucket,
-        bucket: toInt(bucket, currentParams.bucket, 1),
-        gap: toInt(gap, currentParams.gap, 0),
-        maxGap: toInt(maxGap, currentParams.maxGap, 0),
-        before: toInt(before, currentParams.before, 0),
-        after: toInt(after, currentParams.after, 0),
+        bucket: validation.parsed.bucket,
+        gap: validation.parsed.gap,
+        maxGap: validation.parsed.maxGap,
+        before: validation.parsed.before,
+        after: validation.parsed.after,
         clampToTimeframe,
         fetchOnlyTimeframe,
       },
@@ -195,7 +199,7 @@ export function SettingsScreen({
             <button
               type="button"
               onClick={handleApply}
-              disabled={!hasChanges}
+              disabled={!canApply}
               className="cf-cta rounded-full px-5 min-h-[42px] text-[14px] font-semibold disabled:opacity-40 cursor-pointer shrink-0"
             >
               Apply
@@ -258,8 +262,8 @@ export function SettingsScreen({
                 </div>
               </div>
 
-              {/* Mobile keeps Android 3-tier effects picker; Desktop simplifies to Reduce blur & motion */}
-              <div className="lg:hidden p-4 space-y-3">
+              {/* Unified 3-tier effects picker across all breakpoints */}
+              <div className="p-4 space-y-3">
                 <div className="flex items-center gap-3">
                   <div className="h-9 w-9 shrink-0 rounded-[12px] bg-[var(--cf-accent-soft)] text-[var(--cf-indigo-text)] flex items-center justify-center">
                     <Sparkles className="h-5 w-5" />
@@ -287,25 +291,6 @@ export function SettingsScreen({
                     </button>
                   ))}
                 </div>
-              </div>
-
-              <div className="hidden lg:flex p-4 items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="h-9 w-9 shrink-0 rounded-[12px] bg-[var(--cf-accent-soft)] text-[var(--cf-indigo-text)] flex items-center justify-center">
-                    <Sparkles className="h-5 w-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-[15px] font-semibold text-[var(--cf-text-1)]">Reduce visual effects</p>
-                    <p className="text-[12px] text-[var(--cf-text-2)]">
-                      Disable translucent glass blur and heavy elevation shadows
-                    </p>
-                  </div>
-                </div>
-                <Switch
-                  checked={effectsLevel === 'lite'}
-                  onChange={(on) => onSelectEffectsLevel(on ? 'lite' : 'rich')}
-                  label="Reduce visual effects"
-                />
               </div>
             </div>
           </section>
@@ -335,31 +320,14 @@ export function SettingsScreen({
                   )}
                 </div>
 
-                {/* Mobile keeps 5/10/20/50 Android limits; Desktop uses PC-sized 10/25/50/Unlimited */}
-                <div className="grid grid-cols-4 gap-2 lg:hidden">
-                  {HISTORY_LIMIT_OPTIONS.map((opt) => (
+                {/* Unified history limit choices across desktop & mobile */}
+                <div className="grid grid-cols-3 gap-2">
+                  {UNIFIED_HISTORY_LIMIT_OPTIONS.map((opt) => (
                     <button
                       key={opt}
                       type="button"
                       onClick={() => setHistoryLimit(opt)}
-                      className={`rounded-full min-h-[42px] text-[14px] font-semibold tnum cursor-pointer transition-colors ${
-                        historyLimit === opt
-                          ? 'bg-[var(--cf-accent-soft)] text-[var(--cf-indigo-text)] ring-1 ring-[var(--cf-accent-end)]/55'
-                          : 'cf-recessed text-[var(--cf-text-1)]'
-                      }`}
-                    >
-                      {opt}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="hidden lg:grid grid-cols-4 gap-2">
-                  {PC_HISTORY_LIMIT_OPTIONS.map((opt) => (
-                    <button
-                      key={opt}
-                      type="button"
-                      onClick={() => setHistoryLimit(opt)}
-                      className={`rounded-full min-h-[40px] text-[13px] font-semibold tnum cursor-pointer transition-colors ${
+                      className={`rounded-full min-h-[40px] px-2 text-[13px] font-semibold tnum cursor-pointer transition-colors whitespace-nowrap ${
                         historyLimit === opt
                           ? 'bg-[var(--cf-accent-soft)] text-[var(--cf-indigo-text)] ring-1 ring-[var(--cf-accent-end)]/55'
                           : 'cf-recessed text-[var(--cf-text-1)]'
@@ -418,6 +386,7 @@ export function SettingsScreen({
                 label="Top peaks"
                 desc="Maximum ranked moments to return"
                 value={top}
+                error={validation.errors.top}
                 onChange={(v) => setTop(v.replace(/\D/g, ''))}
                 icon={<Flame className="h-5 w-5" />}
               />
@@ -426,12 +395,14 @@ export function SettingsScreen({
                 label="Pre-roll before peak (sec)"
                 desc="Default lead-in context included before spikes"
                 value={before}
+                error={validation.errors.before}
                 onChange={(v) => setBefore(v.replace(/\D/g, ''))}
               />
               <NumericSettingRow
                 label="Post-roll after peak (sec)"
                 desc="Default trailing context included after spikes"
                 value={after}
+                error={validation.errors.after}
                 onChange={(v) => setAfter(v.replace(/\D/g, ''))}
               />
 
@@ -476,7 +447,7 @@ export function SettingsScreen({
                         <Switch checked={autoBucket} onChange={setAutoBucket} label="Auto window size" />
                       </div>
                     </div>
-                    <div className="flex justify-end">
+                    <div className="flex flex-col items-end gap-1">
                       <input
                         type="text"
                         inputMode="numeric"
@@ -484,8 +455,15 @@ export function SettingsScreen({
                         value={autoBucket && suggestedBucketSec ? String(suggestedBucketSec) : bucket}
                         disabled={autoBucket}
                         onChange={(e) => setBucket(e.target.value.replace(/\D/g, ''))}
-                        className="cf-recessed w-[92px] h-[44px] rounded-[14px] text-center text-[15px] font-semibold text-[var(--cf-text-1)] tnum disabled:opacity-60"
+                        className={`cf-recessed w-[92px] h-[44px] rounded-[14px] text-center text-[15px] font-semibold text-[var(--cf-text-1)] tnum disabled:opacity-60 ${
+                          !autoBucket && validation.errors.bucket ? 'ring-1 ring-[var(--cf-error)]' : ''
+                        }`}
                       />
+                      {!autoBucket && validation.errors.bucket && (
+                        <p className="text-[11px] font-medium text-[var(--cf-error-text)]" role="alert">
+                          {validation.errors.bucket}
+                        </p>
+                      )}
                     </div>
                   </div>
 
@@ -493,12 +471,14 @@ export function SettingsScreen({
                     label="Minimum peak gap (sec)"
                     desc="Keep detected moments at least this far apart"
                     value={gap}
+                    error={validation.errors.gap}
                     onChange={(v) => setGap(v.replace(/\D/g, ''))}
                   />
                   <NumericSettingRow
                     label="Max quiet gap (sec)"
                     desc="0 disables forced coverage across quiet stretches"
                     value={maxGap}
+                    error={validation.errors.maxGap}
                     onChange={(v) => setMaxGap(v.replace(/\D/g, ''))}
                   />
 
@@ -534,8 +514,8 @@ export function SettingsScreen({
             </div>
           </section>
 
-          {/* Mobile-only Android Export toggle preserved on <1024px viewports */}
-          <section className="space-y-2 lg:hidden">
+          {/* Export preference available across desktop & mobile */}
+          <section className="space-y-2">
             <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--cf-text-3)] px-1">
               Export
             </h2>
@@ -591,36 +571,47 @@ function NumericSettingRow({
   label,
   desc,
   value,
+  error,
   onChange,
   icon,
 }: {
   label: string;
   desc: string;
   value: string;
+  error?: string;
   onChange: (val: string) => void;
   icon?: React.ReactNode;
 }) {
   return (
-    <div className="p-4 flex items-center justify-between gap-3">
-      <div className="flex items-center gap-3 min-w-0">
-        {icon && (
-          <div className="h-9 w-9 shrink-0 rounded-[12px] bg-[var(--cf-surface-3)] text-[var(--cf-text-1)] flex items-center justify-center">
-            {icon}
+    <div className="p-4 space-y-1.5">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          {icon && (
+            <div className="h-9 w-9 shrink-0 rounded-[12px] bg-[var(--cf-surface-3)] text-[var(--cf-text-1)] flex items-center justify-center">
+              {icon}
+            </div>
+          )}
+          <div className="min-w-0">
+            <p className="text-[15px] font-semibold text-[var(--cf-text-1)]">{label}</p>
+            <p className="text-[12px] text-[var(--cf-text-2)]">{desc}</p>
           </div>
-        )}
-        <div className="min-w-0">
-          <p className="text-[15px] font-semibold text-[var(--cf-text-1)]">{label}</p>
-          <p className="text-[12px] text-[var(--cf-text-2)]">{desc}</p>
         </div>
+        <input
+          type="text"
+          inputMode="numeric"
+          aria-label={label}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className={`cf-recessed w-[88px] h-[44px] shrink-0 rounded-[14px] text-center text-[15px] font-semibold text-[var(--cf-text-1)] tnum ${
+            error ? 'ring-1 ring-[var(--cf-error)]' : ''
+          }`}
+        />
       </div>
-      <input
-        type="text"
-        inputMode="numeric"
-        aria-label={label}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="cf-recessed w-[88px] h-[44px] shrink-0 rounded-[14px] text-center text-[15px] font-semibold text-[var(--cf-text-1)] tnum"
-      />
+      {error && (
+        <p className="text-[11px] font-medium text-[var(--cf-error-text)] text-right" role="alert">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

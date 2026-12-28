@@ -21,6 +21,14 @@ import {
   suggestBucket,
 } from './domain/spikeDetector.ts';
 import {
+  STATUS_BANNER_AUTO_DISMISS_MS,
+  clearStaleBannerOnNewAction,
+  clearStaleBannerOnTabSwitch,
+  createCompletedBanner,
+  createIncompleteBanner,
+  shouldAutoDismissBanner,
+} from './domain/statusBanner.ts';
+import {
   isTimeframeActive,
   isTimeframeBoundedInside,
   type Analysis,
@@ -67,6 +75,17 @@ import {
   saveStoredClip,
 } from './services/storage.ts';
 import {
+  buildBatchTargetsFromKeys,
+  buildVodStubFromQueueJob,
+  didDetectionParamsChange,
+  findPreferredPeakAfterRescore,
+  getPeakSelectionKey,
+  needsReanalyzeAfterTimeframeChange,
+  resolveBatchSourceMode,
+  resolveSelectedIndicesSet,
+  resolveSelectedPeakIndex,
+} from './domain/workbenchState.ts';
+import {
   fetchVodInfo,
   fetchVodQualities,
   pickPreviewQuality,
@@ -112,17 +131,18 @@ export default function App() {
   const [timeframe, setTimeframe] = useState<TimeframeRange>({ startSec: null, endSec: null });
   const [chartZoomToTimeframe, setChartZoomToTimeframe] = useState(true);
 
-  const [selectedPeakIndex, setSelectedPeakIndex] = useState<number | null>(null);
+  const [selectedPeakKey, setSelectedPeakKey] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeSearchQuery, setActiveSearchQuery] = useState<string | null>(null);
   const [searchResults, setSearchResults] = useState<Peak[]>([]);
   const [searchSortMode, setSearchSortMode] = useState<SearchSortMode>('rank');
   const [isMultiSelectMode, setIsMultiSelectMode] = useState(false);
-  const [selectedPeakIndices, setSelectedPeakIndices] = useState<Set<number>>(new Set());
+  const [selectedPeakKeys, setSelectedPeakKeys] = useState<Set<string>>(new Set());
 
   // Studio / Clip Editor state
   const [startSec, setStartSec] = useState(0);
   const [endSec, setEndSec] = useState(30);
+  const [hasCustomTrim, setHasCustomTrim] = useState(false);
   const [aspectMode, setAspectMode] = useState<AspectMode>('16:9');
   const [activePeakTitle, setActivePeakTitle] = useState('');
   const [activePeakNumber, setActivePeakNumber] = useState<number | null>(null);
@@ -161,7 +181,10 @@ export default function App() {
   const [errorText, setErrorText] = useState<string | null>(null);
 
   const loadSessionRef = useRef<ChatLoadSession | null>(null);
-  const abortControllerRef = useRef<AbortController | null>(null);
+  const chatAbortControllerRef = useRef<AbortController | null>(null);
+  const clipAbortControllerRef = useRef<AbortController | null>(null);
+  const activeAbortRef = useRef<AbortController | null>(null);
+  const timeframeForVodRef = useRef<string | null>(null);
   const fileImportRef = useRef<HTMLInputElement | null>(null);
   const currentHistoryIdRef = useRef<string | null>(null);
 
@@ -186,6 +209,27 @@ export default function App() {
     savePrefs({ themePreference, effectsLevel, tuneParams, historyLimit, fastLandscapeExport });
   }, [isDarkTheme, themePreference, effectsLevel, tuneParams, historyLimit, fastLandscapeExport]);
 
+  // Auto-dismiss transient terminal success/sync banners after a short timeout
+  useEffect(() => {
+    if (!shouldAutoDismissBanner(statusPill)) return;
+    const timer = window.setTimeout(() => {
+      setStatusPill((prev) => (prev === statusPill ? { kind: 'hidden' } : prev));
+    }, STATUS_BANNER_AUTO_DISMISS_MS);
+    return () => window.clearTimeout(timer);
+  }, [statusPill]);
+
+  const switchTab = useCallback(
+    (nextTab: AppTab) => {
+      setActiveTab((curr) => {
+        if (curr !== nextTab) {
+          setStatusPill((prev) => clearStaleBannerOnTabSwitch(prev));
+        }
+        return nextTab;
+      });
+    },
+    []
+  );
+
   // Cancel multi-select on Escape when no modal/drawer is covering the workbench
   useEffect(() => {
     if (!isMultiSelectMode || showSettings || showBatchSheet || showTimeframeSheet || showQualitySheet) {
@@ -194,7 +238,7 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setIsMultiSelectMode(false);
-        setSelectedPeakIndices(new Set());
+        setSelectedPeakKeys(new Set());
       }
     };
     window.addEventListener('keydown', onKey);
@@ -251,13 +295,46 @@ export default function App() {
     return analysis?.peaks ?? [];
   }, [activeSearchQuery, displayedSearchResults, analysis]);
 
+  const selectedPeakIndex = useMemo(
+    () => resolveSelectedPeakIndex(displayedMoments, selectedPeakKey),
+    [displayedMoments, selectedPeakKey]
+  );
+
+  const selectedPeakIndices = useMemo(
+    () => resolveSelectedIndicesSet(displayedMoments, selectedPeakKeys),
+    [displayedMoments, selectedPeakKeys]
+  );
+
+  const needsReanalyzeForTimeframe = useMemo(
+    () => needsReanalyzeAfterTimeframeChange(timeframe, chatData),
+    [timeframe, chatData]
+  );
+
+  const handleStartSecEdit = useCallback((sec: number) => {
+    setStartSec(sec);
+    setHasCustomTrim(true);
+  }, []);
+
+  const handleEndSecEdit = useCallback((sec: number) => {
+    setEndSec(sec);
+    setHasCustomTrim(true);
+  }, []);
+
   const syncPeakToEditor = useCallback(
-    (peak: Peak | undefined, idx: number, info: VodInfo | null = vodInfo) => {
+    (
+      peak: Peak | undefined,
+      idx: number,
+      info: VodInfo | null = vodInfo,
+      opts?: { preserveCustomTrim?: boolean }
+    ) => {
       if (!peak) return;
-      setSelectedPeakIndex(idx);
+      setSelectedPeakKey(getPeakSelectionKey(peak));
       setActivePeakNumber(idx + 1);
-      setStartSec(peak.start);
-      setEndSec(Math.max(peak.start + 1, peak.end));
+      if (!opts?.preserveCustomTrim) {
+        setStartSec(peak.start);
+        setEndSec(Math.max(peak.start + 1, peak.end));
+        setHasCustomTrim(false);
+      }
       setActivePeakTitle(
         peak.topWords
           ? `${peak.topWords}`
@@ -275,7 +352,12 @@ export default function App() {
       info: VodInfo | null,
       params: TuneParams,
       tf: TimeframeRange,
-      opts?: { search?: string | null; fileName?: string | null; persistHistory?: boolean }
+      opts?: {
+        search?: string | null;
+        fileName?: string | null;
+        persistHistory?: boolean;
+        preserveEditorTrim?: boolean;
+      }
     ) => {
       const sanitizedTf = sanitizeRangeForLength(
         tf,
@@ -303,9 +385,10 @@ export default function App() {
         : null;
       const extended = extendAnalysisForWindow(rawAnalysis, effBucket, clampEnd);
       setAnalysis(extended);
-      setSelectedPeakIndices(new Set());
+      setSelectedPeakKeys(new Set());
       setIsMultiSelectMode(false);
 
+      const preserveTrim = Boolean(opts?.preserveEditorTrim);
       const searchQ = opts?.search !== undefined ? opts.search : activeSearchQuery;
       if (searchQ && data.messages.length > 0) {
         const rawHits = searchKeywords(data, searchQ, {
@@ -319,13 +402,24 @@ export default function App() {
         });
         const hits = extendPeaksForWindow(rawHits, effBucket, clampEnd);
         setSearchResults(hits);
-        if (hits.length > 0) syncPeakToEditor(hits[0], 0, info);
+        const preferred = findPreferredPeakAfterRescore(hits, selectedPeakKey);
+        if (preferred) {
+          syncPeakToEditor(preferred.peak, preferred.index, info, {
+            preserveCustomTrim: preserveTrim,
+          });
+        } else {
+          setSelectedPeakKey(null);
+          setActivePeakNumber(null);
+        }
       } else {
         setSearchResults([]);
-        if (extended.peaks.length > 0) {
-          syncPeakToEditor(extended.peaks[0], 0, info);
+        const preferred = findPreferredPeakAfterRescore(extended.peaks, selectedPeakKey);
+        if (preferred) {
+          syncPeakToEditor(preferred.peak, preferred.index, info, {
+            preserveCustomTrim: preserveTrim,
+          });
         } else {
-          setSelectedPeakIndex(null);
+          setSelectedPeakKey(null);
           setActivePeakNumber(null);
         }
       }
@@ -363,11 +457,12 @@ export default function App() {
           });
       }
     },
-    [activeSearchQuery, historyLimit, importedFileName, syncPeakToEditor]
+    [activeSearchQuery, historyLimit, importedFileName, selectedPeakKey, syncPeakToEditor]
   );
 
   const handleAnalyze = useCallback(async () => {
     setErrorText(null);
+    setStatusPill((prev) => clearStaleBannerOnNewAction(prev));
     let vodId: string;
     try {
       vodId = parseVodId(vodInput);
@@ -376,9 +471,18 @@ export default function App() {
       return;
     }
 
-    abortControllerRef.current?.abort();
+    chatAbortControllerRef.current?.abort();
     const controller = new AbortController();
-    abortControllerRef.current = controller;
+    chatAbortControllerRef.current = controller;
+    activeAbortRef.current = controller;
+
+    // Clear stale timeframe if switching from a different prior VOD/file
+    const effectiveTf =
+      timeframeForVodRef.current !== null && timeframeForVodRef.current !== vodId
+        ? { startSec: null, endSec: null }
+        : timeframe;
+    if (effectiveTf !== timeframe) setTimeframe(effectiveTf);
+    timeframeForVodRef.current = vodId;
 
     setIsFetchingChat(true);
     setImportedFileName(null);
@@ -389,6 +493,8 @@ export default function App() {
     setFailedChunksCount(0);
     setActiveSearchQuery(null);
     setSearchResults([]);
+    setSelectedPeakKey(null);
+    setHasCustomTrim(false);
     currentHistoryIdRef.current = `${vodId}_${Date.now()}`;
     setStatusPill({ kind: 'running', text: 'Loading VOD info...', progress: null, cancellable: true });
 
@@ -396,11 +502,11 @@ export default function App() {
       const info = await fetchVodInfo(vodId, controller.signal);
       setVodInfo(info);
 
-      const usePartial = tuneParams.fetchOnlyTimeframe && isTimeframeActive(timeframe);
+      const usePartial = tuneParams.fetchOnlyTimeframe && isTimeframeActive(effectiveTf);
       const session = createChatLoadSession(
         info,
-        usePartial ? timeframe.startSec : null,
-        usePartial ? timeframe.endSec : null
+        usePartial ? effectiveTf.startSec : null,
+        usePartial ? effectiveTf.endSec : null
       );
       loadSessionRef.current = session;
 
@@ -415,23 +521,27 @@ export default function App() {
 
       setChatData(result.chatData);
       setFailedChunksCount(result.progress.failedChunks);
-      rescoreChat(result.chatData, info, tuneParams, timeframe, { search: null, fileName: null });
+      rescoreChat(result.chatData, info, tuneParams, effectiveTf, { search: null, fileName: null });
 
       if (result.cancelled) {
-        setStatusPill({
-          kind: 'completed',
-          text: `Cancelled · ${result.progress.messageCount.toLocaleString()} msgs (${Math.round(result.progress.coverageFraction * 100)}% loaded)`,
-        });
+        setStatusPill(
+          createCompletedBanner(
+            `Cancelled · ${result.progress.messageCount.toLocaleString()} msgs (${Math.round(result.progress.coverageFraction * 100)}% loaded)`
+          )
+        );
       } else if (result.progress.failedChunks > 0) {
-        setStatusPill({
-          kind: 'completed',
-          text: `Loaded ${Math.round(result.progress.coverageFraction * 100)}% · ${result.progress.failedChunks} incomplete section(s)`,
-        });
+        setStatusPill(
+          createIncompleteBanner(
+            `Loaded ${Math.round(result.progress.coverageFraction * 100)}% · ${result.progress.failedChunks} incomplete section(s)`,
+            'retry_chunks'
+          )
+        );
       } else {
-        setStatusPill({
-          kind: 'completed',
-          text: `Analyzed ${result.progress.messageCount.toLocaleString()} messages`,
-        });
+        setStatusPill(
+          createCompletedBanner(
+            `Analyzed ${result.progress.messageCount.toLocaleString()} messages`
+          )
+        );
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
@@ -449,9 +559,10 @@ export default function App() {
     const session = loadSessionRef.current;
     if (!session) return;
     setErrorText(null);
-    abortControllerRef.current?.abort();
+    chatAbortControllerRef.current?.abort();
     const controller = new AbortController();
-    abortControllerRef.current = controller;
+    chatAbortControllerRef.current = controller;
+    activeAbortRef.current = controller;
     setIsFetchingChat(true);
     setStatusPill({ kind: 'running', text: 'Retrying missing chat sections...', progress: null, cancellable: true });
 
@@ -472,10 +583,20 @@ export default function App() {
       setChatData(result.chatData);
       setFailedChunksCount(result.progress.failedChunks);
       rescoreChat(result.chatData, session.vodInfo, tuneParams, timeframe);
-      setStatusPill({
-        kind: 'completed',
-        text: `Loaded ${Math.round(result.progress.coverageFraction * 100)}% of chat`,
-      });
+      if (result.progress.failedChunks > 0) {
+        setStatusPill(
+          createIncompleteBanner(
+            `Loaded ${Math.round(result.progress.coverageFraction * 100)}% · ${result.progress.failedChunks} incomplete section(s)`,
+            'retry_chunks'
+          )
+        );
+      } else {
+        setStatusPill(
+          createCompletedBanner(
+            `Loaded ${Math.round(result.progress.coverageFraction * 100)}% of chat`
+          )
+        );
+      }
     } catch (err) {
       if (!(err instanceof DOMException && err.name === 'AbortError')) {
         setErrorText(err instanceof Error ? err.message : 'Retry failed.');
@@ -487,7 +608,7 @@ export default function App() {
   }, [rescoreChat, tuneParams, timeframe]);
 
   const handleCancelOperation = useCallback(() => {
-    abortControllerRef.current?.abort();
+    activeAbortRef.current?.abort();
   }, []);
 
   const handlePasteVod = useCallback(async () => {
@@ -509,19 +630,27 @@ export default function App() {
         const text = await file.text();
         const data = readChatJson(text);
         loadSessionRef.current = null;
+        const effectiveTf =
+          timeframeForVodRef.current !== null && timeframeForVodRef.current !== 'local'
+            ? { startSec: null, endSec: null }
+            : timeframe;
+        if (effectiveTf !== timeframe) setTimeframe(effectiveTf);
+        timeframeForVodRef.current = 'local';
+
         setFailedChunksCount(0);
         setVodInfo(null);
         setImportedFileName(file.name);
         setChatData(data);
         setActiveSearchQuery(null);
         setSearchResults([]);
+        setSelectedPeakKey(null);
+        setHasCustomTrim(false);
         setPreviewStreamUrl(null);
         currentHistoryIdRef.current = `local_${Date.now()}`;
-        rescoreChat(data, null, tuneParams, timeframe, { search: null, fileName: file.name });
-        setStatusPill({
-          kind: 'completed',
-          text: `Imported ${data.messages.length.toLocaleString()} messages`,
-        });
+        rescoreChat(data, null, tuneParams, effectiveTf, { search: null, fileName: file.name });
+        setStatusPill(
+          createCompletedBanner(`Imported ${data.messages.length.toLocaleString()} messages`)
+        );
       } catch (err) {
         setErrorText(err instanceof Error ? err.message : 'Failed to import JSON chat file.');
         setStatusPill({ kind: 'hidden' });
@@ -592,9 +721,10 @@ export default function App() {
   const handleTrimLocalFile = useCallback(async () => {
     if (!localFile) return;
     setErrorText(null);
-    abortControllerRef.current?.abort();
+    clipAbortControllerRef.current?.abort();
     const controller = new AbortController();
-    abortControllerRef.current = controller;
+    clipAbortControllerRef.current = controller;
+    activeAbortRef.current = controller;
 
     setIsTrimmingLocal(true);
     setTrimStatusText('Preparing...');
@@ -645,10 +775,11 @@ export default function App() {
         }
       }
 
-      setStatusPill({
-        kind: 'completed',
-        text: `Trimmed ${result.outputWidth}×${result.outputHeight} ${result.fileExtension.toUpperCase()}`,
-      });
+      setStatusPill(
+        createCompletedBanner(
+          `Trimmed ${result.outputWidth}×${result.outputHeight} ${result.fileExtension.toUpperCase()}`
+        )
+      );
     } catch (err) {
       if (!(err instanceof DOMException && err.name === 'AbortError')) {
         setErrorText(err instanceof Error ? err.message : 'Local video trimming failed.');
@@ -663,9 +794,10 @@ export default function App() {
   const handleCreateRemoteClip = useCallback(async () => {
     if (!vodInfo) return;
     setErrorText(null);
-    abortControllerRef.current?.abort();
+    clipAbortControllerRef.current?.abort();
     const controller = new AbortController();
-    abortControllerRef.current = controller;
+    clipAbortControllerRef.current = controller;
+    activeAbortRef.current = controller;
 
     setIsExportingRemote(true);
     setRemoteExportStatusText('Fetching qualities...');
@@ -729,10 +861,11 @@ export default function App() {
       }
 
       const modeNote = result.method === 'remux_16_9' ? 'MP4 remux' : result.fileExtension.toUpperCase();
-      setStatusPill({
-        kind: 'completed',
-        text: `Exported ${resLabel} ${modeNote} (${Math.round(result.durationSec)}s)`,
-      });
+      setStatusPill(
+        createCompletedBanner(
+          `Exported ${resLabel} ${modeNote} (${Math.round(result.durationSec)}s)`
+        )
+      );
     } catch (err) {
       if (!(err instanceof DOMException && err.name === 'AbortError')) {
         setErrorText(err instanceof Error ? err.message : 'Failed to create clip from Twitch VOD.');
@@ -746,31 +879,36 @@ export default function App() {
 
   const handleApplySettings = useCallback(
     (draft: { params: TuneParams; historyLimit: number; fastLandscapeExport: boolean }) => {
+      const detectionChanged = didDetectionParamsChange(tuneParams, draft.params);
       setTuneParams(draft.params);
       setHistoryLimit(draft.historyLimit);
       setFastLandscapeExport(draft.fastLandscapeExport);
       enforceHistoryLimit(draft.historyLimit)
         .then((list) => setHistoryEntries(list))
         .catch(() => {});
-      if (chatData) {
+      if (chatData && detectionChanged) {
         // Re-score cached chat without re-downloading!
-        rescoreChat(chatData, vodInfo, draft.params, timeframe);
-        setStatusPill({ kind: 'completed', text: 'Re-scored cached chat with new settings' });
+        rescoreChat(chatData, vodInfo, draft.params, timeframe, {
+          preserveEditorTrim: hasCustomTrim,
+        });
+        setStatusPill(createCompletedBanner('Re-scored cached chat with new settings'));
       }
       setShowSettings(false);
     },
-    [chatData, vodInfo, timeframe, rescoreChat]
+    [tuneParams, chatData, vodInfo, timeframe, hasCustomTrim, rescoreChat]
   );
 
   const handleApplyInlineDetection = useCallback(
     (nextParams: TuneParams) => {
       setTuneParams(nextParams);
       if (chatData) {
-        rescoreChat(chatData, vodInfo, nextParams, timeframe);
-        setStatusPill({ kind: 'completed', text: 'Re-scored cached chat with updated filters' });
+        rescoreChat(chatData, vodInfo, nextParams, timeframe, {
+          preserveEditorTrim: hasCustomTrim,
+        });
+        setStatusPill(createCompletedBanner('Re-scored cached chat with updated filters'));
       }
     },
-    [chatData, vodInfo, timeframe, rescoreChat]
+    [chatData, vodInfo, timeframe, hasCustomTrim, rescoreChat]
   );
 
   const handleApplyDefaultPadding = useCallback(
@@ -778,11 +916,15 @@ export default function App() {
       const nextParams: TuneParams = { ...tuneParams, before: beforeSec, after: afterSec };
       setTuneParams(nextParams);
       if (chatData) {
-        rescoreChat(chatData, vodInfo, nextParams, timeframe);
-        setStatusPill({ kind: 'completed', text: `Updated default padding (${beforeSec}s / +${afterSec}s)` });
+        rescoreChat(chatData, vodInfo, nextParams, timeframe, {
+          preserveEditorTrim: hasCustomTrim,
+        });
+        setStatusPill(
+          createCompletedBanner(`Updated default padding (-${beforeSec}s / +${afterSec}s)`)
+        );
       }
     },
-    [tuneParams, chatData, vodInfo, timeframe, rescoreChat]
+    [tuneParams, chatData, vodInfo, timeframe, hasCustomTrim, rescoreChat]
   );
 
   const handleExportCsv = useCallback(() => {
@@ -808,6 +950,7 @@ export default function App() {
   const handleLoadHistory = useCallback(
     async (entry: VodHistoryEntry) => {
       setErrorText(null);
+      setStatusPill((prev) => clearStaleBannerOnNewAction(prev));
       currentHistoryIdRef.current = entry.id;
       const info: VodInfo | null =
         entry.vodId !== 'local'
@@ -822,10 +965,13 @@ export default function App() {
       setVodInfo(info);
       if (info) setVodInput(info.vodId);
       setImportedFileName(entry.importedFileName ?? null);
+      timeframeForVodRef.current = entry.vodId === 'local' ? 'local' : entry.vodId;
       setTimeframe({ startSec: entry.rangeStartSec, endSec: entry.rangeEndSec });
       setAnalysis(entry.analysis);
       setActiveSearchQuery(null);
       setSearchResults([]);
+      setSelectedPeakKey(null);
+      setHasCustomTrim(false);
       if (entry.analysis.peaks.length > 0) {
         syncPeakToEditor(entry.analysis.peaks[0], 0, info);
       }
@@ -833,22 +979,26 @@ export default function App() {
       setChatData(cached);
       setSuggestedBucketSec(entry.bucketSec);
       setActiveTab('chat');
-      setStatusPill({
-        kind: 'completed',
-        text: cached ? 'Loaded cached analysis' : 'Loaded history summary (re-analyze for search)',
-      });
+      setStatusPill(
+        createCompletedBanner(
+          cached ? 'Loaded cached analysis' : 'Loaded history summary (re-analyze for search)'
+        )
+      );
     },
     [syncPeakToEditor]
   );
 
   const handleQueueBatch = useCallback(
     async (targets: BatchClipTarget[], aspect: AspectMode, quality: VodQuality | null) => {
+      const sourceMode = resolveBatchSourceMode(vodInfo, localFile);
+      if (sourceMode === 'none') return;
+
       const now = Date.now();
       const newJobs: ClipQueueJob[] = targets.map((t, i) => ({
         jobId: `job_${now}_${i}_${t.peakIndex}`,
         vodId: vodInfo?.vodId ?? 'local',
-        vodTitle: vodInfo?.title || importedFileName || 'Clip plan',
-        channelName: vodInfo?.channelName || '',
+        vodTitle: vodInfo?.title || localFile?.name || importedFileName || 'Clip plan',
+        channelName: vodInfo?.channelName || (sourceMode === 'local_file' ? 'Local file' : ''),
         thumbnailUrl: vodInfo?.thumbnailUrl || '',
         clipLabel: `Peak #${t.rank}`,
         startSec: t.startSec,
@@ -856,13 +1006,11 @@ export default function App() {
         aspect,
         qualityPreferred: quality?.name,
         qualityResolution: quality?.resolution ?? '',
-        qualityName: quality?.name ?? 'Source',
+        qualityName: sourceMode === 'local_file' ? 'Local source' : quality?.name ?? 'Source',
         status: 'queued',
-        progressText: vodInfo
-          ? 'Waiting in queue...'
-          : 'Open a local video file in Video tab to trim',
+        progressText: 'Waiting in queue...',
         progressFraction: null,
-        sourceType: vodInfo ? 'remote_vod' : 'local_file',
+        sourceType: sourceMode,
         createdAt: now + i,
       }));
       for (const j of newJobs) {
@@ -870,16 +1018,14 @@ export default function App() {
       }
       setQueueJobs((prev) => [...newJobs, ...prev]);
       setIsMultiSelectMode(false);
-      setSelectedPeakIndices(new Set());
+      setSelectedPeakKeys(new Set());
       setClipsSubTab('queue');
-      setActiveTab('clips');
+      switchTab('clips');
 
-      if (!vodInfo) return;
-
-      abortControllerRef.current?.abort();
+      clipAbortControllerRef.current?.abort();
       const controller = new AbortController();
-      abortControllerRef.current = controller;
-      setIsExportingRemote(true);
+      clipAbortControllerRef.current = controller;
+      activeAbortRef.current = controller;
 
       const updateJob = async (jobId: string, patch: Partial<ClipQueueJob>) => {
         setQueueJobs((prev) => {
@@ -889,6 +1035,125 @@ export default function App() {
           return updated;
         });
       };
+
+      if (sourceMode === 'local_file' && localFile) {
+        setIsTrimmingLocal(true);
+        let doneCount = 0;
+        try {
+          for (const job of newJobs) {
+            if (controller.signal.aborted) {
+              await updateJob(job.jobId, {
+                status: 'failed',
+                progressText: 'Cancelled',
+                progressFraction: null,
+              });
+              continue;
+            }
+            await updateJob(job.jobId, {
+              status: 'cutting',
+              progressText: 'Starting trim...',
+              progressFraction: 0.02,
+            });
+            setStatusPill({
+              kind: 'running',
+              text: `Batch ${doneCount + 1}/${newJobs.length}: ${job.clipLabel}`,
+              progress: doneCount / newJobs.length,
+              cancellable: true,
+            });
+
+            try {
+              const res = await trimLocalVideoFile({
+                file: localFile,
+                startSec: job.startSec,
+                endSec: job.endSec,
+                aspect: job.aspect,
+                signal: controller.signal,
+                onProgress: (frac, text) => {
+                  setQueueJobs((prev) =>
+                    prev.map((j) =>
+                      j.jobId === job.jobId
+                        ? { ...j, status: 'cutting', progressText: text, progressFraction: frac }
+                        : j
+                    )
+                  );
+                  setStatusPill({
+                    kind: 'running',
+                    text: `Batch ${doneCount + 1}/${newJobs.length} (${job.clipLabel}): ${text}`,
+                    progress: (doneCount + frac) / newJobs.length,
+                    cancellable: true,
+                  });
+                },
+              });
+
+              const fileName = `clipfinder_local_${Math.floor(job.startSec)}-${Math.floor(job.endSec)}.${res.fileExtension}`;
+              const clipEntry: StoredClipEntry = {
+                id: `clip_${Date.now()}_${job.jobId}`,
+                vodId: 'local',
+                vodTitle: localFile.name,
+                channelName: 'Local file',
+                thumbnailUrl: '',
+                clipLabel: `${job.clipLabel} · ${localFile.name}`,
+                startSec: job.startSec,
+                endSec: job.endSec,
+                durationSec: res.durationSec,
+                aspect: job.aspect,
+                outputResolution: `${res.outputWidth}×${res.outputHeight}`,
+                mimeType: res.mimeType,
+                fileSizeBytes: res.blob.size,
+                fileName,
+                sourceType: 'local_file',
+                saved: false,
+                createdAt: Date.now(),
+                blob: res.blob,
+              };
+
+              triggerBlobDownload(res.blob, fileName);
+              try {
+                await saveStoredClip(clipEntry);
+                setStoredClips((prev) => [clipEntry, ...prev]);
+              } catch (storageErr) {
+                if (storageErr instanceof StorageQuotaError) {
+                  setErrorText(`${storageErr.message} Your clip was downloaded directly.`);
+                }
+              }
+              await deleteQueueJob(job.jobId);
+              setQueueJobs((prev) => prev.filter((j) => j.jobId !== job.jobId));
+              doneCount++;
+            } catch (jobErr) {
+              if (jobErr instanceof DOMException && jobErr.name === 'AbortError') {
+                await updateJob(job.jobId, {
+                  status: 'failed',
+                  progressText: 'Cancelled',
+                  progressFraction: null,
+                });
+              } else {
+                await updateJob(job.jobId, {
+                  status: 'failed',
+                  progressText: 'Trim failed',
+                  progressFraction: null,
+                  errorMessage: jobErr instanceof Error ? jobErr.message : 'Trim failed.',
+                });
+              }
+            }
+          }
+          setStatusPill(
+            doneCount < newJobs.length
+              ? createIncompleteBanner(
+                  `Batch finished: ${doneCount}/${newJobs.length} clip(s) trimmed`
+                )
+              : createCompletedBanner(
+                  `Batch finished: ${doneCount}/${newJobs.length} clip(s) trimmed`
+                )
+          );
+        } finally {
+          setIsTrimmingLocal(false);
+          setTrimStatusText('');
+        }
+        return;
+      }
+
+      if (!vodInfo) return;
+      setIsExportingRemote(true);
 
       try {
         const list = qualities.length > 0 ? qualities : await fetchVodQualities(vodInfo.vodId, controller.signal);
@@ -1005,10 +1270,15 @@ export default function App() {
           }
         }
 
-        setStatusPill({
-          kind: 'completed',
-          text: `Batch finished: ${doneCount}/${newJobs.length} clip(s) exported`,
-        });
+        setStatusPill(
+          doneCount < newJobs.length
+            ? createIncompleteBanner(
+                `Batch finished: ${doneCount}/${newJobs.length} clip(s) exported`
+              )
+            : createCompletedBanner(
+                `Batch finished: ${doneCount}/${newJobs.length} clip(s) exported`
+              )
+        );
       } catch (err) {
         if (!(err instanceof DOMException && err.name === 'AbortError')) {
           setErrorText(err instanceof Error ? err.message : 'Batch export failed.');
@@ -1019,7 +1289,7 @@ export default function App() {
         setRemoteExportStatusText('');
       }
     },
-    [vodInfo, importedFileName, qualities, selectedQuality, fastLandscapeExport]
+    [vodInfo, localFile, importedFileName, qualities, selectedQuality, fastLandscapeExport, switchTab]
   );
 
   const isBusy = isFetchingChat || isImportingJson || isTrimmingLocal || isExportingRemote;
@@ -1040,14 +1310,17 @@ export default function App() {
     timeframe,
     knownVodLengthSeconds,
     isPartialChatFetch,
+    needsReanalyzeForTimeframe,
     onOpenTimeframe: () => setShowTimeframeSheet(true),
     onClearTimeframe: () => {
       const next: TimeframeRange = { startSec: null, endSec: null };
+      timeframeForVodRef.current = vodInfo?.vodId ?? (importedFileName ? 'local' : null);
       setTimeframe(next);
       if (chatData && isTimeframeBoundedInside(next, chatData)) {
         rescoreChat(chatData, vodInfo, tuneParams, next);
       }
     },
+    onOpenSettings: () => setShowSettings(true),
     vodInfo,
     importedFileName,
     chatData,
@@ -1096,54 +1369,46 @@ export default function App() {
     selectedPeakIndices,
     onToggleMultiSelect: () => {
       setIsMultiSelectMode((prev) => !prev);
-      setSelectedPeakIndices(new Set());
+      setSelectedPeakKeys(new Set());
     },
     onToggleCheckPeak: (idx) => {
-      setSelectedPeakIndices((prev) => {
+      const target = displayedMoments[idx];
+      if (!target) return;
+      const key = getPeakSelectionKey(target);
+      setSelectedPeakKeys((prev) => {
         const next = new Set(prev);
-        if (next.has(idx)) next.delete(idx);
-        else next.add(idx);
+        if (next.has(key)) next.delete(key);
+        else next.add(key);
         return next;
       });
     },
     onSelectAllOrClear: () => {
-      setSelectedPeakIndices((prev) =>
-        prev.size === displayedMoments.length
-          ? new Set()
-          : new Set(displayedMoments.map((_, i) => i))
-      );
+      const allKeys = displayedMoments.map(getPeakSelectionKey);
+      const allSelected =
+        allKeys.length > 0 && allKeys.every((k) => selectedPeakKeys.has(k));
+      setSelectedPeakKeys(allSelected ? new Set() : new Set(allKeys));
     },
     onOpenBatchSheet: () => setShowBatchSheet(true),
     onPlayPeak: (idx) => {
       syncPeakToEditor(displayedMoments[idx], idx);
-      setActiveTab('video');
+      switchTab('video');
       if (vodInfo && !previewStreamUrl && !localFile) {
         handleLoadPreview();
       }
     },
     onClipPeak: (idx) => {
       syncPeakToEditor(displayedMoments[idx], idx);
-      setActiveTab('video');
+      switchTab('video');
     },
     onExportCsv: handleExportCsv,
     onExportJson: handleExportJson,
     hasCachedChat: Boolean(chatData?.messages.length),
   };
 
-  const batchTargets: BatchClipTarget[] = [...selectedPeakIndices]
-    .sort((a, b) => a - b)
-    .map((idx) => {
-      const p = displayedMoments[idx];
-      if (!p) return null;
-      return {
-        peakIndex: idx,
-        rank: idx + 1,
-        peakTimestampSec: p.t,
-        startSec: p.start,
-        endSec: p.end,
-      };
-    })
-    .filter((x): x is BatchClipTarget => x !== null);
+  const batchTargets = useMemo(
+    () => buildBatchTargetsFromKeys(displayedMoments, selectedPeakKeys),
+    [displayedMoments, selectedPeakKeys]
+  );
 
   return (
     <div className="cf-app-canvas min-h-dvh lg:h-dvh lg:overflow-hidden">
@@ -1164,7 +1429,7 @@ export default function App() {
         isSettingsOpen={showSettings}
         onSelectTab={(tab) => {
           setShowSettings(false);
-          setActiveTab(tab);
+          switchTab(tab);
         }}
         clipsBadgeCount={clipsBadgeCount}
         onImportJson={() => fileImportRef.current?.click()}
@@ -1181,7 +1446,12 @@ export default function App() {
           {(statusPill.kind !== 'hidden' || errorText) && (
             <div className="px-4 sm:px-5 pb-3 space-y-2 shrink-0">
               {statusPill.kind !== 'hidden' && (
-                <StatusPill state={statusPill} onCancel={handleCancelOperation} />
+                <StatusPill
+                  state={statusPill}
+                  onCancel={handleCancelOperation}
+                  onDismiss={() => setStatusPill({ kind: 'hidden' })}
+                  onRetry={handleRetryFailedChunks}
+                />
               )}
               {errorText && (
                 <div
@@ -1217,22 +1487,22 @@ export default function App() {
             }
           >
             {activeTab === 'chat' && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[minmax(320px,1.08fr)_minmax(300px,0.92fr)_minmax(340px,1fr)] gap-5 lg:gap-0 lg:flex-1 lg:min-h-0 lg:items-stretch lg:divide-x lg:divide-[var(--cf-hairline)]">
-                <div className="min-w-0 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:overscroll-y-contain cf-pane-scroll lg:px-5 lg:py-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[minmax(290px,1.05fr)_minmax(290px,0.95fr)_minmax(316px,1fr)] gap-5 lg:gap-0 lg:flex-1 lg:min-h-0 lg:items-stretch lg:divide-x lg:divide-[var(--cf-hairline)]">
+                <div className="min-w-0 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:overscroll-y-contain cf-pane-scroll lg:px-5 lg:py-4 lg:transform-gpu">
                   <ChatAnalysisSection {...chatProps} />
                 </div>
-                <div className="min-w-0 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:overscroll-y-contain cf-pane-scroll lg:px-5 lg:pb-4">
+                <div className="min-w-0 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:overscroll-y-contain cf-pane-scroll lg:px-5 lg:pb-4 lg:transform-gpu">
                   <PeakListSection {...chatProps} />
                 </div>
-                <div className="hidden lg:block min-w-0 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:overscroll-y-contain cf-pane-scroll lg:px-5 lg:py-4">
+                <div className="hidden lg:block min-w-0 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:overscroll-y-contain cf-pane-scroll lg:px-5 lg:py-4 lg:transform-gpu">
                   <VideoTab
                     vodInfo={vodInfo}
                     activeTitle={activePeakTitle}
                     activePeakNumber={activePeakNumber}
                     startSec={startSec}
                     endSec={endSec}
-                    onStartSecChange={setStartSec}
-                    onEndSecChange={setEndSec}
+                    onStartSecChange={handleStartSecEdit}
+                    onEndSecChange={handleEndSecEdit}
                     aspectMode={aspectMode}
                     onAspectModeChange={setAspectMode}
                     qualities={qualities}
@@ -1281,8 +1551,8 @@ export default function App() {
                   activePeakNumber={activePeakNumber}
                   startSec={startSec}
                   endSec={endSec}
-                  onStartSecChange={setStartSec}
-                  onEndSecChange={setEndSec}
+                  onStartSecChange={handleStartSecEdit}
+                  onEndSecChange={handleEndSecEdit}
                   aspectMode={aspectMode}
                   onAspectModeChange={setAspectMode}
                   qualities={qualities}
@@ -1341,6 +1611,15 @@ export default function App() {
                     await saveStoredClip(updated).catch(() => {});
                     setStoredClips((prev) => prev.map((c) => (c.id === clipId ? updated : c)));
                   }}
+                  onSaveAllUnsaved={async () => {
+                    const unsaved = storedClips.filter((c) => !c.saved);
+                    if (unsaved.length === 0) return;
+                    const updatedMap = new Map(unsaved.map((c) => [c.id, { ...c, saved: true }]));
+                    await Promise.all(
+                      Array.from(updatedMap.values()).map((c) => saveStoredClip(c).catch(() => {}))
+                    );
+                    setStoredClips((prev) => prev.map((c) => updatedMap.get(c.id) ?? c));
+                  }}
                   onDeleteClip={async (clipId) => {
                     await deleteStoredClip(clipId);
                     setStoredClips((prev) => prev.filter((c) => c.id !== clipId));
@@ -1354,11 +1633,23 @@ export default function App() {
                     setHistoryEntries((prev) => prev.filter((e) => e.id !== id));
                   }}
                   onOpenQueueInEditor={(job) => {
+                    if (job.sourceType === 'remote_vod' && (!vodInfo || vodInfo.vodId !== job.vodId)) {
+                      const stub = buildVodStubFromQueueJob(job);
+                      if (stub) {
+                        setVodInfo(stub);
+                        setVodInput(job.vodId);
+                        setQualities([]);
+                        setSelectedQuality(null);
+                        setPreviewStreamUrl(null);
+                      }
+                    }
                     setStartSec(Math.floor(job.startSec));
                     setEndSec(Math.floor(job.endSec));
+                    setHasCustomTrim(false);
                     setAspectMode(job.aspect);
+                    setActivePeakNumber(null);
                     setActivePeakTitle(`${job.clipLabel} · ${job.vodTitle}`);
-                    setActiveTab('video');
+                    switchTab('video');
                   }}
                 />
               </div>
@@ -1390,17 +1681,18 @@ export default function App() {
           initialRange={timeframe}
           vodLengthSeconds={knownVodLengthSeconds}
           fetchOnlyTimeframe={tuneParams.fetchOnlyTimeframe}
-          onToggleFetchOnlyTimeframe={(nextVal) =>
-            setTuneParams((prev) => ({ ...prev, fetchOnlyTimeframe: nextVal }))
-          }
-          onApply={(next) => {
+          onApply={(next, nextFetchOnly) => {
+            const nextParams = { ...tuneParams, fetchOnlyTimeframe: nextFetchOnly };
+            setTuneParams(nextParams);
+            timeframeForVodRef.current = vodInfo?.vodId ?? (importedFileName ? 'local' : null);
             setTimeframe(next);
             if (chatData && isTimeframeBoundedInside(next, chatData)) {
-              rescoreChat(chatData, vodInfo, tuneParams, next);
+              rescoreChat(chatData, vodInfo, nextParams, next);
             }
           }}
           onClear={() => {
             const next: TimeframeRange = { startSec: null, endSec: null };
+            timeframeForVodRef.current = vodInfo?.vodId ?? (importedFileName ? 'local' : null);
             setTimeframe(next);
             if (chatData && isTimeframeBoundedInside(next, chatData)) {
               rescoreChat(chatData, vodInfo, tuneParams, next);
@@ -1431,7 +1723,8 @@ export default function App() {
           qualities={qualities}
           initialQuality={selectedQuality}
           isLoadingQualities={isLoadingQualities}
-          hasVodInfo={Boolean(vodInfo)}
+          sourceMode={resolveBatchSourceMode(vodInfo, localFile)}
+          localFileName={localFile?.name ?? null}
           onRefreshQualities={handleRefreshQualities}
           onQueue={handleQueueBatch}
           onClose={() => setShowBatchSheet(false)}
